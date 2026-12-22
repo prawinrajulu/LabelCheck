@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LabelCheck IN v1.0 — FSSAI Compliance & Print Studio</title>
+  <link rel="stylesheet" href="styles/main.css" />
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <h1>LabelCheck IN v1.0 — Deterministic FSSAI Compliance Studio</h1>
+      <div class="meta">Rule Engine + IFCT 2017 Loader + COA Overrides + Vector SVG Label & Audit Certificate</div>
+    </div>
+    <div class="actions">
+      <select id="ruleMode">
+        <option value="v9_2026">Active: FSSAI Regs 2020 (Version IX, Dec 2026)</option>
+        <option value="amd_2027">Preview: 1st Amendment (Effective 1 Jul 2027)</option>
+        <option value="milk_2028">Preview: Milk Logo Rule (Effective 1 Jul 2028)</option>
+      </select>
+      <button class="btn-primary" id="exportSvgBtn" type="button">Export Print SVG</button>
+      <button class="btn-dark" id="printBtn" type="button">Print / PDF</button>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <!-- LEFT: CONTROLS -->
+    <div class="no-print">
+      <div class="card">
+        <h2>1. Dataset & SKU Vault</h2>
+        <div class="grid-2">
+          <div>
+            <label for="skuSelect">Load Saved SKU</label>
+            <select id="skuSelect"><option value="">-- Current Draft --</option></select>
+          </div>
+          <div style="display:flex; gap:6px; align-items:flex-end;">
+            <button id="saveSkuBtn" type="button" style="width:100%">Save SKU</button>
+            <button id="exportAuditBtn" type="button" style="width:100%">Audit JSON</button>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div>
+            <label for="ifctFile">Import Official IFCT 2017 JSON/CSV (528 foods schema)</label>
+            <input type="file" id="ifctFile" accept=".json,.csv" />
+          </div>
+          <div>
+            <label>Database Status</label>
+            <div id="dbStatus" style="padding:7px 10px;background:#f1f5f9;border-radius:5px;font-size:12px;">
+              Starter Core (10 items) — Ready for IFCT 2017 JSON/CSV
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>2. Product, Pack Geometry & Legal Metrology</h2>
+        <div class="grid-2">
+          <div><label for="prodName">Product Name</label><input id="prodName" value="Roasted Masala Makhana" /></div>
+          <div>
+            <label for="diet">Dietary Symbol</label>
+            <select id="diet">
+              <option value="veg">Vegetarian (Green Circle)</option>
+              <option value="nonveg">Non-Vegetarian (Brown Triangle)</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid-3">
+          <div><label for="netWt">Net Weight (g)</label><input id="netWt" type="number" value="100" min="1" /></div>
+          <div><label for="srvWt">Serving Size (g)</label><input id="srvWt" type="number" value="30" min="1" /></div>
+          <div><label for="mrp">MRP (₹ incl. taxes)</label><input id="mrp" value="149.00" /></div>
+        </div>
+        <div class="grid-3">
+          <div><label for="packH">Pack Height (cm)</label><input id="packH" type="number" value="20" min="1" /></div>
+          <div><label for="packW">Pack Width (cm)</label><input id="packW" type="number" value="14" min="1" /></div>
+          <div><label for="fssai">FSSAI 14-Digit Licence</label><input id="fssai" value="12426000001234" maxlength="14" /></div>
+        </div>
+        <div class="grid-3">
+          <div><label for="batch">Batch No.</label><input id="batch" value="FB-2612-01" /></div>
+          <div><label for="mfg">Mfg / Pack Date</label><input id="mfg" value="22/12/26" /></div>
+          <div><label for="exp">Expiry / Use By</label><input id="exp" value="21/06/27" /></div>
+        </div>
+        <div class="grid-2">
+          <div><label for="addr">Manufacturer / Brand Owner Address</label><textarea id="addr">FreshBite Foods Pvt. Ltd., Ambattur Industrial Estate, Chennai - 600058</textarea></div>
+          <div><label for="reviewer">Reviewer Name & Container Type</label>
+            <input id="reviewer" value="Aswin J (Food Tech Reviewer)" style="margin-bottom:6px;" />
+            <select id="packType">
+              <option value="retail">Retail Consumer Pack</option>
+              <option value="non_retail">Non-Retail / Bulk Container</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>3. Ingredients, COA Override & INS Additives</h2>
+        <div class="grid-3">
+          <div><label for="ingSelect">Ingredient</label><select id="ingSelect"></select></div>
+          <div><label for="ingWt">Weight in Batch (g)</label><input id="ingWt" type="number" value="25" min="0.1" step="0.1" /></div>
+          <div style="display:flex; align-items:flex-end;"><button class="btn-primary" id="addIngBtn" type="button" style="width:100%">+ Add Ingredient</button></div>
+        </div>
+
+        <table>
+          <thead><tr><th>Ingredient (Sorted Desc.)</th><th>Wt (g)</th><th>%</th><th>Allergen</th><th></th></tr></thead>
+          <tbody id="ingRows"></tbody>
+        </table>
+
+        <div class="grid-2" style="margin-top:12px;">
+          <div>
+            <label for="addSelect">Add INS Additive</label>
+            <div style="display:flex; gap:6px;">
+              <select id="addSelect"></select>
+              <button id="addAdditiveBtn" type="button">Add</button>
+            </div>
+            <div id="addList" style="margin-top:6px; font-size:12px;"></div>
+          </div>
+          <div>
+            <label>Lab COA Override (per 100g, optional)</label>
+            <div style="display:flex; gap:6px; align-items:center; margin-bottom:6px;">
+              <input type="checkbox" id="useCoa" style="width:auto" />
+              <span style="font-size:12px;">Use NABL Lab COA values instead of calculated sum</span>
+            </div>
+            <div class="grid-3" style="margin:0;">
+              <input id="coaKcal" type="number" placeholder="kcal" />
+              <input id="coaSugar" type="number" placeholder="Add Sugar g" />
+              <input id="coaNa" type="number" placeholder="Na mg" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>4. Deterministic Rule Audit</h2>
+        <div id="auditBox"></div>
+      </div>
+    </div>
+
+    <!-- RIGHT: VECTOR LABEL & AUDIT CERTIFICATE -->
+    <div class="sticky">
+      <div class="card">
+        <h2>Vector Print Label Preview (SVG)</h2>
+        <div class="svg-frame" id="svgHost"></div>
+      </div>
+      <div class="card cert-wrap">
+        <h2>Audit Trail & Liability Disclaimer</h2>
+        <div class="cert-box" id="certBox"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
