@@ -1,14 +1,21 @@
-import { esc } from "./svgLabel.js";
+export function esc(s) {
+  return String(s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 
-export function populateIngredientSelect(selectEl, db) {
-  selectEl.innerHTML = db
-    .map(d => `<option value="${esc(d.code)}">${esc(d.name)} (${esc(d.code)})</option>`)
-    .join("");
+export function renderIngredientSelect(selectEl, matches) {
+  selectEl.innerHTML = matches.length
+    ? matches.map(d => `<option value="${esc(d.code)}">${esc(d.name)}</option>`).join("")
+    : `<option value="">No match — use Custom tab</option>`;
 }
 
 export function populateAdditiveSelect(selectEl, additivesList) {
   selectEl.innerHTML = additivesList
-    .map((a, i) => `<option value="${i}">${esc(a.cls)} (${esc(a.code)})</option>`)
+    .map((a, i) => `<option value="${i}">${esc(a.cls)} (${esc(a.code)}) — ${esc(a.name)}</option>`)
     .join("");
 }
 
@@ -19,23 +26,24 @@ export function renderSKUList(selectEl, names) {
 }
 
 export function renderIngredientRows(tbodyEl, sortedRecipe, totalWt) {
-  tbodyEl.innerHTML = sortedRecipe
-    .map(r => `
-      <tr>
-        <td>${esc(r.item.name)}</td>
-        <td>${r.wt.toFixed(1)}</td>
-        <td>${((r.wt / totalWt) * 100).toFixed(1)}%</td>
-        <td>${esc(r.item.allergen || "-")}</td>
-        <td><button class="btn-danger" type="button" data-del-ing="${esc(r.code)}">x</button></td>
-      </tr>
-    `)
-    .join("");
+  tbodyEl.innerHTML = sortedRecipe.length
+    ? sortedRecipe
+        .map(r => `
+          <tr>
+            <td>${esc(r.name)}</td>
+            <td>${r.wt.toFixed(1)}</td>
+            <td>${totalWt ? ((r.wt / totalWt) * 100).toFixed(1) : "0.0"}%</td>
+            <td><button class="btn-del" type="button" data-del-name="${esc(r.name)}">X</button></td>
+          </tr>
+        `)
+        .join("")
+    : `<tr><td colspan="4" style="text-align:center;color:#64748b;">No ingredients added yet.</td></tr>`;
 }
 
-export function renderAdditivesList(containerEl, additives) {
+export function renderAdditiveTags(containerEl, additives) {
   containerEl.innerHTML = additives
     .map(a =>
-      `<span style="display:inline-block;background:#e2e8f0;padding:3px 7px;border-radius:4px;margin:2px;">${esc(a.cls)} (${esc(a.code)}) <b style="cursor:pointer" data-del-add="${esc(a.code)}">&times;</b></span>`
+      `<span style="display:inline-block;background:#e2e8f0;padding:3px 7px;border-radius:4px;margin:2px;">${esc(a.cls)} (${esc(a.code)}) <b style="cursor:pointer;color:#b91c1c;" data-del-add="${esc(a.code)}">&times;</b></span>`
     )
     .join("");
 }
@@ -43,72 +51,58 @@ export function renderAdditivesList(containerEl, additives) {
 export function renderAuditBox(containerEl, checks) {
   containerEl.innerHTML = checks
     .map(c =>
-      `<div class="audit-row ${esc(c.lvl)}"><span>${esc(c.txt)}</span><span class="tag">${esc(c.rule)}</span></div>`
+      `<div class="audit-row ${esc(c.s)}"><span>${c.s === "ok" ? "✔" : c.s === "warn" ? "⚠" : "✖"} ${esc(c.t)}</span><span class="tag">${esc(c.r)}</span></div>`
     )
     .join("");
 }
 
-const RULE_MODE_LABELS = {
-  v9_2026: "FSSAI Regs 2020 (Version IX, Dec 2026)",
-  amd_2027: "1st Amendment Preview (Eff. 1 Jul 2027)",
-  milk_2028: "Milk Logo Rule Preview (Eff. 1 Jul 2028)"
-};
+export function renderLabelPreview(containerEl, { form, sortedRecipe, additives, nutrition, omitLogo }) {
+  const { nut, rda, allergens, notes } = nutrition;
+  const ingList =
+    sortedRecipe.map(r => r.name).join(", ") +
+    (additives.length ? `, ${additives.map(a => `${a.cls} (${a.code})`).join(", ")}` : "");
 
-export function renderAuditCertificate(containerEl, audit) {
-  const errCount = audit.checks.filter(c => c.lvl === "err").length;
-  const warnCount = audit.checks.filter(c => c.lvl === "warn").length;
-
-  let statusClass = "ok";
-  let statusText = "Ready for Review";
-  if (errCount > 0) {
-    statusClass = "err";
-    statusText = `${errCount} Blocking Issue${errCount > 1 ? "s" : ""}`;
-  } else if (warnCount > 0) {
-    statusClass = "warn";
-    statusText = `${warnCount} Advisory Note${warnCount > 1 ? "s" : ""}`;
-  }
-
-  const formattedTime = new Date(audit.timestamp).toLocaleString();
-  const modeLabel = RULE_MODE_LABELS[audit.rule_mode] || audit.rule_mode;
-
-  const findingsHtml = audit.checks
-    .map(c =>
-      `<div class="cert-check-item ${esc(c.lvl)}"><span>${esc(c.txt)}</span><span class="tag">${esc(c.rule)}</span></div>`
-    )
-    .join("");
+  const sym = form.diet === "veg"
+    ? `<div class="veg-box" title="Vegetarian"><div class="veg-dot"></div></div>`
+    : `<div class="nv-box" title="Non-Vegetarian"><div class="nv-tri"></div></div>`;
 
   containerEl.innerHTML = `
-    <div class="cert-head">
+    <div class="lbl-head">
       <div>
-        <div class="cert-title">${esc(audit.product)}</div>
-        <div class="cert-time">Generated: ${esc(formattedTime)}</div>
+        <div style="font-size:17px;font-weight:800;text-transform:uppercase;">${esc(form.prod)}</div>
+        <div style="font-size:11px;"><strong>Net Wt.:</strong> ${form.netWt} g &nbsp;|&nbsp; <strong>Serve:</strong> ${form.srvWt} g (~${(form.netWt / form.srvWt).toFixed(1)} serves)</div>
       </div>
-      <span class="cert-pill ${statusClass}">${esc(statusText)}</span>
+      ${sym}
     </div>
-    <div class="cert-meta">
-      <div class="cert-field">
-        <div class="k">FSSAI Licence</div>
-        <div class="v">${esc(audit.fssai_licence || "Not provided")}</div>
+    <div style="font-size:11px;margin-bottom:6px;"><strong>INGREDIENTS:</strong> ${esc(ingList || "-")}.</div>
+    ${allergens.length ? `<div style="font-size:11px;margin-bottom:6px;"><strong>ALLERGEN INFORMATION:</strong> Contains <strong>${esc(allergens.join(", "))}</strong>.</div>` : ""}
+    ${notes.length ? `<div style="font-size:10.5px;border:1px solid #000;padding:4px 6px;margin-bottom:6px;"><strong>WARNING:</strong> ${esc(notes.join(" | "))}</div>` : ""}
+    <table class="nut-tbl">
+      <thead><tr><th>NUTRITIONAL INFORMATION<br/><span style="font-weight:normal;font-size:9.5px;">(${form.useCoa ? "Lab COA override" : "Approximate values"})</span></th><th class="num">Per 100 g</th><th class="num">% RDA*<br/><span style="font-weight:normal;font-size:9px;">per ${form.srvWt}g</span></th></tr></thead>
+      <tbody>
+        <tr><td><strong>Energy (kcal)</strong></td><td class="num">${nut.kcal.toFixed(1)}</td><td class="num">${rda.kcal}%</td></tr>
+        <tr><td>Protein (g)</td><td class="num">${nut.pro.toFixed(1)}</td><td class="num">-</td></tr>
+        <tr><td>Carbohydrate (g)</td><td class="num">${nut.carb.toFixed(1)}</td><td class="num">-</td></tr>
+        <tr><td class="indent">Total Sugars (g)</td><td class="num">${nut.sugar.toFixed(1)}</td><td class="num">-</td></tr>
+        <tr><td class="indent">Added Sugars (g)</td><td class="num">${nut.addSugar.toFixed(1)}</td><td class="num">${rda.aSug}%</td></tr>
+        <tr><td>Total Fat (g)</td><td class="num">${nut.fat.toFixed(1)}</td><td class="num">${rda.fat}%</td></tr>
+        <tr><td class="indent">Saturated Fat (g)</td><td class="num">${nut.sat.toFixed(1)}</td><td class="num">${rda.sat}%</td></tr>
+        <tr><td class="indent">Trans Fat (g)</td><td class="num">${nut.trans.toFixed(2)}</td><td class="num">${rda.trans}%</td></tr>
+        <tr><td>Sodium (mg)</td><td class="num">${nut.na.toFixed(0)}</td><td class="num">${rda.na}%</td></tr>
+      </tbody>
+    </table>
+    <div style="font-size:9px;margin-top:3px;">*Per serve % RDA based on 2000 kcal average adult diet (67g Fat, 22g Sat Fat, 2g Trans Fat, 50g Added Sugar, 2000mg Sodium).</div>
+    <div style="font-size:10.5px;margin-top:6px;"><strong>Storage & Care:</strong> ${esc(form.care)}</div>
+    <div class="lbl-foot">
+      <div>
+        ${omitLogo ? `<strong>FSSAI Lic. No.:</strong>` : `<div class="fssai-badge">fssai</div><br/><strong>Lic. No.:</strong>`} ${esc(form.fssai || "______________")}<br/>
+        <strong>Mfd./Mktd. by:</strong> ${esc(form.addr)}
       </div>
-      <div class="cert-field">
-        <div class="k">Reviewer</div>
-        <div class="v">${esc(audit.reviewer || "Unassigned")}</div>
+      <div style="text-align:right;">
+        <strong>MRP:</strong> ₹ ${esc(form.mrp)}<br/><span style="font-size:9px;">(Incl. of all taxes)</span><br/>
+        <strong>Batch:</strong> ${esc(form.batch)}<br/>
+        <strong>Mfg:</strong> ${esc(form.mfg)} | <strong>Use By:</strong> ${esc(form.exp)}
       </div>
-      <div class="cert-field full">
-        <div class="k">Active Regulation</div>
-        <div class="v">${esc(modeLabel)}</div>
-      </div>
-      <div class="cert-field full">
-        <div class="k">Nutrition Database</div>
-        <div class="v">${esc(audit.database.source)} (${esc(audit.database.id)})</div>
-      </div>
-    </div>
-    <div class="cert-checks">
-      <div class="cert-checks-title">Rule Verification Summary</div>
-      ${findingsHtml}
-    </div>
-    <div class="cert-disclaimer">
-      <strong>Liability Disclaimer:</strong> ${esc(audit.disclaimer)}
     </div>
   `;
 }

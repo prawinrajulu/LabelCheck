@@ -1,41 +1,32 @@
-import {
-  DEFAULT_DB_META,
-  DEFAULT_DB,
-  ADDITIVES,
-  DEFAULT_RECIPE
-} from "./data/ingredients.js";
+import { DEFAULT_DB, ADDITIVES, DEFAULT_RECIPE } from "./data/ingredients.js";
 import { parseIFCTFileContent } from "./data/ifctImporter.js";
 import { listSKUNames, getSKU, saveSKU } from "./storage/skuVault.js";
-import { resolveAndSortRecipe, calculateNutrition } from "./domain/nutrition.js";
-import { evaluateRules, buildAuditCertificate } from "./domain/compliance.js";
-import { buildLabelSVG } from "./ui/svgLabel.js";
+import { sortRecipe, calculateNutrition } from "./domain/nutrition.js";
+import { evaluateCompliance } from "./domain/compliance.js";
 import {
-  populateIngredientSelect,
+  renderIngredientSelect,
   populateAdditiveSelect,
   renderSKUList,
   renderIngredientRows,
-  renderAdditivesList,
+  renderAdditiveTags,
   renderAuditBox,
-  renderAuditCertificate
+  renderLabelPreview
 } from "./ui/renderers.js";
 import { downloadFile } from "./utils/download.js";
 
 const state = {
-  dbMeta: { ...DEFAULT_DB_META },
   db: DEFAULT_DB.map(item => ({ ...item })),
-  recipe: DEFAULT_RECIPE.map(item => ({ ...item })),
+  recipe: DEFAULT_RECIPE.map(r => ({ ...r, data: { ...r.data } })),
   additives: [],
-  lastSVG: "",
-  lastAudit: null
+  lastAudit: {}
 };
 
 const els = {
   ruleMode: document.getElementById("ruleMode"),
-  exportSvgBtn: document.getElementById("exportSvgBtn"),
+  saveSkuBtn: document.getElementById("saveSkuBtn"),
+  exportJsonBtn: document.getElementById("exportJsonBtn"),
   printBtn: document.getElementById("printBtn"),
   skuSelect: document.getElementById("skuSelect"),
-  saveSkuBtn: document.getElementById("saveSkuBtn"),
-  exportAuditBtn: document.getElementById("exportAuditBtn"),
   ifctFile: document.getElementById("ifctFile"),
   dbStatus: document.getElementById("dbStatus"),
   prodName: document.getElementById("prodName"),
@@ -50,22 +41,40 @@ const els = {
   mfg: document.getElementById("mfg"),
   exp: document.getElementById("exp"),
   addr: document.getElementById("addr"),
-  reviewer: document.getElementById("reviewer"),
+  care: document.getElementById("care"),
   packType: document.getElementById("packType"),
-  ingSelect: document.getElementById("ingSelect"),
-  ingWt: document.getElementById("ingWt"),
-  addIngBtn: document.getElementById("addIngBtn"),
-  ingRows: document.getElementById("ingRows"),
-  addSelect: document.getElementById("addSelect"),
-  addAdditiveBtn: document.getElementById("addAdditiveBtn"),
-  addList: document.getElementById("addList"),
   useCoa: document.getElementById("useCoa"),
+  coaInputs: document.getElementById("coaInputs"),
   coaKcal: document.getElementById("coaKcal"),
   coaSugar: document.getElementById("coaSugar"),
   coaNa: document.getElementById("coaNa"),
+  tDb: document.getElementById("tDb"),
+  tCustom: document.getElementById("tCustom"),
+  tAdd: document.getElementById("tAdd"),
+  paneDb: document.getElementById("paneDb"),
+  paneCustom: document.getElementById("paneCustom"),
+  paneAdd: document.getElementById("paneAdd"),
+  ingSearch: document.getElementById("ingSearch"),
+  ingSelect: document.getElementById("ingSelect"),
+  ingWt: document.getElementById("ingWt"),
+  addFromDbBtn: document.getElementById("addFromDbBtn"),
+  cName: document.getElementById("cName"),
+  cWt: document.getElementById("cWt"),
+  cAlg: document.getElementById("cAlg"),
+  cKcal: document.getElementById("cKcal"),
+  cPro: document.getElementById("cPro"),
+  cCarb: document.getElementById("cCarb"),
+  cSugar: document.getElementById("cSugar"),
+  cFat: document.getElementById("cFat"),
+  cNa: document.getElementById("cNa"),
+  addCustomBtn: document.getElementById("addCustomBtn"),
+  addSelect: document.getElementById("addSelect"),
+  addAdditiveBtn: document.getElementById("addAdditiveBtn"),
+  addTags: document.getElementById("addTags"),
+  ingRows: document.getElementById("ingRows"),
   auditBox: document.getElementById("auditBox"),
-  svgHost: document.getElementById("svgHost"),
-  certBox: document.getElementById("certBox")
+  labelOut: document.getElementById("labelOut"),
+  feedbackBtn: document.getElementById("feedbackBtn")
 };
 
 function readForm() {
@@ -83,8 +92,9 @@ function readForm() {
     mfg: els.mfg.value.trim(),
     exp: els.exp.value.trim(),
     addr: els.addr.value.trim(),
-    reviewer: els.reviewer.value.trim(),
+    care: els.care.value.trim(),
     packType: els.packType.value,
+    useCoa: els.useCoa.checked,
     coaOverride: {
       enabled: els.useCoa.checked,
       kcal: parseFloat(els.coaKcal.value),
@@ -96,61 +106,96 @@ function readForm() {
 
 function render() {
   const form = readForm();
-  const { sorted, totalWt } = resolveAndSortRecipe(state.recipe, state.db);
+  els.coaInputs.classList.toggle("hidden", !form.useCoa);
+
+  const { sorted, totalWt } = sortRecipe(state.recipe);
   const nutrition = calculateNutrition(sorted, totalWt, state.additives, form.srvWt, form.coaOverride);
-  const { checks, omitFssaiLogo } = evaluateRules({
+  const { checks, omitLogo } = evaluateCompliance({
     mode: form.mode,
     fssai: form.fssai,
+    ingredientCount: sorted.length,
     packH: form.packH,
     packW: form.packW,
     packType: form.packType,
-    allergens: nutrition.allergens
+    allergens: nutrition.allergens,
+    notes: nutrition.notes
   });
 
   renderIngredientRows(els.ingRows, sorted, totalWt);
-  renderAdditivesList(els.addList, state.additives);
+  renderAdditiveTags(els.addTags, state.additives);
   renderAuditBox(els.auditBox, checks);
+  renderLabelPreview(els.labelOut, { form, sortedRecipe: sorted, additives: state.additives, nutrition, omitLogo });
 
-  state.lastSVG = buildLabelSVG({
-    ...form,
-    sortedRecipe: sorted,
-    additives: state.additives,
-    nutrition,
-    omitFssaiLogo,
-    useCoa: form.coaOverride.enabled
-  });
-  els.svgHost.innerHTML = state.lastSVG;
-
-  state.lastAudit = buildAuditCertificate({
-    mode: form.mode,
-    dbMeta: state.dbMeta,
-    prod: form.prod,
+  state.lastAudit = {
+    timestamp: new Date().toISOString(),
+    rule_mode: form.mode,
+    product: form.prod,
     fssai: form.fssai,
-    reviewer: form.reviewer,
-    checks
-  });
-  renderAuditCertificate(els.certBox, state.lastAudit);
+    checks,
+    nut_per_100g: nutrition.nut
+  };
 }
 
-function populateSelects() {
-  populateIngredientSelect(els.ingSelect, state.db);
-  populateAdditiveSelect(els.addSelect, ADDITIVES);
-  renderSKUList(els.skuSelect, listSKUNames());
+function switchTab(tab) {
+  els.tDb.classList.toggle("active", tab === "db");
+  els.tCustom.classList.toggle("active", tab === "custom");
+  els.tAdd.classList.toggle("active", tab === "add");
+  els.paneDb.classList.toggle("hidden", tab !== "db");
+  els.paneCustom.classList.toggle("hidden", tab !== "custom");
+  els.paneAdd.classList.toggle("hidden", tab !== "add");
 }
 
-function handleAddIngredient() {
+function filterIngs() {
+  const q = (els.ingSearch.value || "").toLowerCase();
+  const matches = state.db.filter(
+    d => d.name.toLowerCase().includes(q) || (d.code || "").toLowerCase().includes(q)
+  );
+  renderIngredientSelect(els.ingSelect, matches);
+}
+
+function handleAddFromDb() {
   const code = els.ingSelect.value;
   const wt = parseFloat(els.ingWt.value);
-  if (!wt || wt <= 0) return;
+  if (!code || !wt || wt <= 0) return;
 
-  const hit = state.recipe.find(r => r.code === code);
-  if (hit) hit.wt += wt;
-  else state.recipe.push({ code, wt });
+  const item = state.db.find(d => d.code === code);
+  if (!item) return;
+
+  const existing = state.recipe.find(r => r.name === item.name);
+  if (existing) existing.wt += wt;
+  else state.recipe.push({ name: item.name, wt, data: item });
+  render();
+}
+
+function handleAddCustom() {
+  const name = els.cName.value.trim();
+  const wt = parseFloat(els.cWt.value);
+  if (!name || !wt || wt <= 0) return;
+
+  const alg = els.cAlg.value.trim();
+  const sugar = parseFloat(els.cSugar.value) || 0;
+  state.recipe.push({
+    name,
+    wt,
+    data: {
+      kcal: +els.cKcal.value || 0,
+      pro: +els.cPro.value || 0,
+      carb: +els.cCarb.value || 0,
+      sugar,
+      addSugar: sugar,
+      fat: +els.cFat.value || 0,
+      sat: 0,
+      trans: 0,
+      na: +els.cNa.value || 0,
+      allergen: alg && alg.toLowerCase() !== "none" ? alg : ""
+    }
+  });
+  els.cName.value = "";
   render();
 }
 
 function handleAddAdditive() {
-  const a = ADDITIVES[parseInt(els.addSelect.value, 10)];
+  const a = ADDITIVES[+els.addSelect.value];
   if (a && !state.additives.some(x => x.code === a.code)) {
     state.additives.push(a);
   }
@@ -166,22 +211,19 @@ function handleImportIFCT(event) {
     try {
       const rows = parseIFCTFileContent(file.name, reader.result);
       state.db = rows;
-      state.dbMeta = { id: file.name, source: `Imported (${rows.length} items)` };
-      els.dbStatus.textContent = `${rows.length} ingredients loaded from ${file.name}`;
-      state.recipe = [{ code: state.db[0].code, wt: 100 }];
-      populateSelects();
-      render();
+      els.dbStatus.textContent = `Loaded ${rows.length} ingredients from ${file.name}.`;
+      filterIngs();
     } catch (err) {
-      alert("Import failed: " + err.message);
+      alert("Could not parse file: " + err.message);
     }
   };
   reader.readAsText(file);
 }
 
 function handleSaveSKU() {
-  const name = els.prodName.value.trim() || "SKU";
-  saveSKU(name, {
-    prod: name,
+  const key = els.prodName.value.trim() || "SKU";
+  saveSKU(key, {
+    prodName: key,
     diet: els.diet.value,
     netWt: els.netWt.value,
     srvWt: els.srvWt.value,
@@ -193,81 +235,77 @@ function handleSaveSKU() {
     mfg: els.mfg.value,
     exp: els.exp.value,
     addr: els.addr.value,
-    reviewer: els.reviewer.value,
+    care: els.care.value,
     packType: els.packType.value,
     recipe: state.recipe,
     additives: state.additives
   });
   renderSKUList(els.skuSelect, listSKUNames());
-  alert("Saved " + name);
+  alert(`Saved "${key}"`);
 }
 
 function handleLoadSKU() {
   const key = els.skuSelect.value;
   if (!key) return;
-  const s = getSKU(key);
-  if (!s) return;
+  const x = getSKU(key);
+  if (!x) return;
 
-  const fieldMap = {
-    prodName: "prod",
-    diet: "diet",
-    netWt: "netWt",
-    srvWt: "srvWt",
-    mrp: "mrp",
-    packH: "packH",
-    packW: "packW",
-    fssai: "fssai",
-    batch: "batch",
-    mfg: "mfg",
-    exp: "exp",
-    addr: "addr",
-    reviewer: "reviewer",
-    packType: "packType"
-  };
-
-  for (const [elKey, dataKey] of Object.entries(fieldMap)) {
-    if (s[dataKey] !== undefined) {
-      els[elKey].value = s[dataKey];
-    }
-  }
-  state.recipe = s.recipe || state.recipe;
-  state.additives = s.additives || [];
+  const ids = ["prodName", "diet", "netWt", "srvWt", "mrp", "packH", "packW", "fssai", "batch", "mfg", "exp", "addr", "care", "packType"];
+  ids.forEach(id => {
+    if (x[id] !== undefined) els[id].value = x[id];
+  });
+  state.recipe = x.recipe || [];
+  state.additives = x.additives || [];
   render();
+}
+
+function handleSendFeedback() {
+  const prod = els.prodName.value.trim() || "Product";
+  const subject = encodeURIComponent(`LabelCheck IN Feedback: ${prod}`);
+  const body = encodeURIComponent(`Hi, I tested "${prod}" on LabelCheck IN.\n\nFeedback / Missing ingredient:\n`);
+  window.location.href = `mailto:your-email@example.com?subject=${subject}&body=${body}`;
 }
 
 function bindEvents() {
   const inputEls = [
     els.prodName, els.netWt, els.srvWt, els.mrp,
     els.packH, els.packW, els.fssai, els.batch,
-    els.mfg, els.exp, els.addr, els.reviewer,
+    els.mfg, els.exp, els.addr, els.care,
     els.coaKcal, els.coaSugar, els.coaNa
   ];
   inputEls.forEach(el => el.addEventListener("input", render));
 
-  const changeEls = [els.ruleMode, els.diet, els.packType, els.useCoa];
-  changeEls.forEach(el => el.addEventListener("change", render));
+  [els.ruleMode, els.diet, els.packType, els.useCoa].forEach(el => el.addEventListener("change", render));
 
-  els.skuSelect.addEventListener("change", handleLoadSKU);
   els.saveSkuBtn.addEventListener("click", handleSaveSKU);
-  els.exportAuditBtn.addEventListener("click", () => {
-    downloadFile(JSON.stringify(state.lastAudit, null, 2), "fssai_audit_certificate.json", "application/json");
-  });
-  els.exportSvgBtn.addEventListener("click", () => {
-    downloadFile(state.lastSVG, "fssai_label_vector.svg", "image/svg+xml");
+  els.exportJsonBtn.addEventListener("click", () => {
+    downloadFile(JSON.stringify(state.lastAudit, null, 2), "fssai_audit_report.json", "application/json");
   });
   els.printBtn.addEventListener("click", () => window.print());
+  els.skuSelect.addEventListener("change", handleLoadSKU);
   els.ifctFile.addEventListener("change", handleImportIFCT);
-  els.addIngBtn.addEventListener("click", handleAddIngredient);
+
+  els.tDb.addEventListener("click", () => switchTab("db"));
+  els.tCustom.addEventListener("click", () => switchTab("custom"));
+  els.tAdd.addEventListener("click", () => switchTab("add"));
+
+  els.ingSearch.addEventListener("input", filterIngs);
+  els.addFromDbBtn.addEventListener("click", handleAddFromDb);
+  els.addCustomBtn.addEventListener("click", handleAddCustom);
   els.addAdditiveBtn.addEventListener("click", handleAddAdditive);
+  els.feedbackBtn.addEventListener("click", handleSendFeedback);
 
   els.ingRows.addEventListener("click", event => {
-    const btn = event.target.closest("[data-del-ing]");
+    const btn = event.target.closest("[data-del-name]");
     if (!btn) return;
-    state.recipe = state.recipe.filter(r => r.code !== btn.dataset.delIng);
-    render();
+    const idx = state.recipe.findIndex(r => r.name === btn.dataset.delName);
+    if (idx !== -1) {
+      state.recipe.splice(idx, 1);
+      render();
+    }
   });
 
-  els.addList.addEventListener("click", event => {
+  els.addTags.addEventListener("click", event => {
     const btn = event.target.closest("[data-del-add]");
     if (!btn) return;
     state.additives = state.additives.filter(a => a.code !== btn.dataset.delAdd);
@@ -275,6 +313,12 @@ function bindEvents() {
   });
 }
 
-populateSelects();
-bindEvents();
-render();
+function init() {
+  filterIngs();
+  populateAdditiveSelect(els.addSelect, ADDITIVES);
+  renderSKUList(els.skuSelect, listSKUNames());
+  bindEvents();
+  render();
+}
+
+init();

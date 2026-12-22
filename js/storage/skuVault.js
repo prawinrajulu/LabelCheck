@@ -1,4 +1,4 @@
-const STORAGE_KEY = "labelcheck_v1";
+const STORAGE_KEY = "lc_skus";
 
 function readStore() {
   return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
