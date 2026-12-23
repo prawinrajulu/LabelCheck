@@ -3,11 +3,12 @@
  */
 export function parseIFCTFileContent(fileName, content) {
   let rows = [];
-  if (fileName.endsWith(".json")) {
+  if (fileName.toLowerCase().endsWith(".json")) {
     const parsed = JSON.parse(content);
     rows = Array.isArray(parsed) ? parsed : (parsed.foods || []);
   } else {
     const lines = content.trim().split(/\r?\n/);
+    if (lines.length < 2) throw new Error("CSV must include a header row and at least one food row.");
     const hdr = lines[0].split(",").map(s => s.trim());
     rows = lines.slice(1).map(line => {
       const vals = line.split(",");
@@ -18,6 +19,7 @@ export function parseIFCTFileContent(fileName, content) {
       return {
         code: obj.code || obj.ifct_code || "IFCT",
         name: obj.name || "Unnamed",
+        cat: obj.cat || "Imported",
         kcal: +obj.kcal || 0,
         pro: +obj.pro || 0,
         carb: +obj.carb || 0,
@@ -33,7 +35,7 @@ export function parseIFCTFileContent(fileName, content) {
   }
 
   if (!rows.length) {
-    throw new Error("No rows found");
+    throw new Error("No food rows found in file.");
   }
   return rows;
 }

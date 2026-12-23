@@ -1,141 +1,253 @@
 import { DEFAULT_DB, ADDITIVES, DEFAULT_RECIPE } from "./data/ingredients.js";
 import { parseIFCTFileContent } from "./data/ifctImporter.js";
-import { listSKUNames, getSKU, saveSKU } from "./storage/skuVault.js";
+import {
+  listSKUNames,
+  getSKU,
+  saveSKU,
+  deleteSKU,
+  duplicateSKU,
+  saveDraft,
+  loadDraft
+} from "./storage/skuVault.js";
 import { sortRecipe, calculateNutrition } from "./domain/nutrition.js";
 import { evaluateCompliance } from "./domain/compliance.js";
+import { createAutocomplete, esc } from "./ui/autocomplete.js";
+import { buildLabelSVG } from "./ui/svgLabel.js";
 import {
-  renderIngredientSelect,
-  populateAdditiveSelect,
-  renderSKUList,
+  renderSKUVault,
   renderIngredientRows,
   renderAdditiveTags,
+  renderScoreBadge,
+  renderHFSSBanner,
   renderAuditBox,
   renderLabelPreview
 } from "./ui/renderers.js";
-import { downloadFile } from "./utils/download.js";
+import { downloadFile, exportSvgAsPng } from "./utils/download.js";
+
+const FORM_FIELD_IDS = [
+  "ruleMode", "prodName", "diet", "foodBasis", "netWt", "srvWt",
+  "mrp", "packH", "packW", "packType", "fssai", "barcode",
+  "batch", "mfg", "exp", "addr", "care", "useCoa",
+  "coaKcal", "coaSugar", "coaAddSugar", "coaSat", "coaNa"
+];
 
 const state = {
   db: DEFAULT_DB.map(item => ({ ...item })),
   recipe: DEFAULT_RECIPE.map(r => ({ ...r, data: { ...r.data } })),
   additives: [],
-  lastAudit: {}
+  template: "standard",
+  activeSkuName: "",
+  lastAudit: {},
+  lastSvgPack: { svg: "", width: 560, height: 510 }
 };
 
-const els = {
-  ruleMode: document.getElementById("ruleMode"),
-  saveSkuBtn: document.getElementById("saveSkuBtn"),
-  exportJsonBtn: document.getElementById("exportJsonBtn"),
-  printBtn: document.getElementById("printBtn"),
-  skuSelect: document.getElementById("skuSelect"),
-  ifctFile: document.getElementById("ifctFile"),
-  dbStatus: document.getElementById("dbStatus"),
-  prodName: document.getElementById("prodName"),
-  diet: document.getElementById("diet"),
-  netWt: document.getElementById("netWt"),
-  srvWt: document.getElementById("srvWt"),
-  mrp: document.getElementById("mrp"),
-  packH: document.getElementById("packH"),
-  packW: document.getElementById("packW"),
-  fssai: document.getElementById("fssai"),
-  batch: document.getElementById("batch"),
-  mfg: document.getElementById("mfg"),
-  exp: document.getElementById("exp"),
-  addr: document.getElementById("addr"),
-  care: document.getElementById("care"),
-  packType: document.getElementById("packType"),
-  useCoa: document.getElementById("useCoa"),
-  coaInputs: document.getElementById("coaInputs"),
-  coaKcal: document.getElementById("coaKcal"),
-  coaSugar: document.getElementById("coaSugar"),
-  coaNa: document.getElementById("coaNa"),
-  tDb: document.getElementById("tDb"),
-  tCustom: document.getElementById("tCustom"),
-  tAdd: document.getElementById("tAdd"),
-  paneDb: document.getElementById("paneDb"),
-  paneCustom: document.getElementById("paneCustom"),
-  paneAdd: document.getElementById("paneAdd"),
-  ingSearch: document.getElementById("ingSearch"),
-  ingSelect: document.getElementById("ingSelect"),
-  ingWt: document.getElementById("ingWt"),
-  addFromDbBtn: document.getElementById("addFromDbBtn"),
-  cName: document.getElementById("cName"),
-  cWt: document.getElementById("cWt"),
-  cAlg: document.getElementById("cAlg"),
-  cKcal: document.getElementById("cKcal"),
-  cPro: document.getElementById("cPro"),
-  cCarb: document.getElementById("cCarb"),
-  cSugar: document.getElementById("cSugar"),
-  cFat: document.getElementById("cFat"),
-  cNa: document.getElementById("cNa"),
-  addCustomBtn: document.getElementById("addCustomBtn"),
-  addSelect: document.getElementById("addSelect"),
-  addAdditiveBtn: document.getElementById("addAdditiveBtn"),
-  addTags: document.getElementById("addTags"),
-  ingRows: document.getElementById("ingRows"),
-  auditBox: document.getElementById("auditBox"),
-  labelOut: document.getElementById("labelOut"),
-  feedbackBtn: document.getElementById("feedbackBtn")
-};
+const els = Object.fromEntries(
+  [
+    ...FORM_FIELD_IDS,
+    "saveSkuBtn", "saveSkuBtnInline", "exportPngTopBtn", "exportPngBtn",
+    "exportSvgBtn", "exportJsonBtn", "exportJsonBottomBtn", "importJsonFile",
+    "ifctFile", "printBtn", "printBottomBtn", "skuList", "dbStatus",
+    "acc1Summary", "acc2Summary", "acc3Summary", "acc4Summary",
+    "tDb", "tCustom", "tAdd", "paneDb", "paneCustom", "paneAdd",
+    "ingSearchInput", "ingAcList", "ingWt", "addFromDbBtn",
+    "cName", "cWt", "cAlg", "cKcal", "cPro", "cCarb", "cSugar", "cAddSugar", "cFat", "cSat", "cNa", "addCustomBtn",
+    "addSearchInput", "addAcList", "addAdditiveBtn", "addTags",
+    "ingRows", "hfssBanner", "auditBox", "scoreCard", "labelOut", "toast"
+  ].map(id => [id, document.getElementById(id)])
+);
+
+let toastTimer = null;
+function showToast(msg) {
+  els.toast.textContent = msg;
+  els.toast.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => els.toast.classList.remove("show"), 2400);
+}
+
+let draftTimer = null;
+function scheduleDraftSave() {
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => saveDraft(serializeCurrentSKU()), 300);
+}
 
 function readForm() {
   return {
     mode: els.ruleMode.value,
     prod: els.prodName.value.trim() || "Unnamed Product",
     diet: els.diet.value,
-    netWt: parseFloat(els.netWt.value) || 100,
-    srvWt: parseFloat(els.srvWt.value) || 30,
+    foodBasis: els.foodBasis.value,
+    netWt: Math.max(0.1, parseFloat(els.netWt.value) || 100),
+    srvWt: Math.max(0.1, parseFloat(els.srvWt.value) || 30),
     mrp: els.mrp.value.trim() || "0.00",
-    packH: parseFloat(els.packH.value) || 10,
-    packW: parseFloat(els.packW.value) || 10,
+    packH: Math.max(1, parseFloat(els.packH.value) || 10),
+    packW: Math.max(1, parseFloat(els.packW.value) || 10),
+    packType: els.packType.value,
     fssai: els.fssai.value.trim(),
+    barcode: els.barcode.value.trim(),
     batch: els.batch.value.trim(),
     mfg: els.mfg.value.trim(),
     exp: els.exp.value.trim(),
     addr: els.addr.value.trim(),
     care: els.care.value.trim(),
-    packType: els.packType.value,
     useCoa: els.useCoa.checked,
     coaOverride: {
       enabled: els.useCoa.checked,
       kcal: parseFloat(els.coaKcal.value),
-      addSugar: parseFloat(els.coaSugar.value),
+      sugar: parseFloat(els.coaSugar.value),
+      addSugar: parseFloat(els.coaAddSugar.value),
+      sat: parseFloat(els.coaSat.value),
       na: parseFloat(els.coaNa.value)
     }
   };
 }
 
+function serializeCurrentSKU() {
+  const data = {
+    template: state.template,
+    recipe: state.recipe,
+    additives: state.additives
+  };
+  for (const id of FORM_FIELD_IDS) {
+    data[id] = els[id].type === "checkbox" ? els[id].checked : els[id].value;
+  }
+  return data;
+}
+
+function applySKUData(data) {
+  if (!data) return;
+  for (const id of FORM_FIELD_IDS) {
+    if (data[id] !== undefined) {
+      if (els[id].type === "checkbox") els[id].checked = Boolean(data[id]);
+      else els[id].value = data[id];
+    }
+  }
+  if (data.template && ["standard", "compact", "export"].includes(data.template)) {
+    state.template = data.template;
+    syncTemplateButtons();
+  }
+  if (Array.isArray(data.recipe)) state.recipe = data.recipe;
+  if (Array.isArray(data.additives)) state.additives = data.additives;
+}
+
+function syncTemplateButtons() {
+  document.querySelectorAll("[data-tpl]").forEach(btn => {
+    const active = btn.dataset.tpl === state.template;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", String(active));
+  });
+}
+
 function render() {
   const form = readForm();
-  els.coaInputs.classList.toggle("hidden", !form.useCoa);
-
   const { sorted, totalWt } = sortRecipe(state.recipe);
-  const nutrition = calculateNutrition(sorted, totalWt, state.additives, form.srvWt, form.coaOverride);
-  const { checks, omitLogo } = evaluateCompliance({
+  const nutrition = calculateNutrition(sorted, totalWt, state.additives, form.srvWt, form.coaOverride, form.foodBasis);
+  const compliance = evaluateCompliance({
     mode: form.mode,
     fssai: form.fssai,
     ingredientCount: sorted.length,
     packH: form.packH,
     packW: form.packW,
+    netWt: form.netWt,
+    srvWt: form.srvWt,
+    addr: form.addr,
+    care: form.care,
     packType: form.packType,
+    barcode: form.barcode,
     allergens: nutrition.allergens,
-    notes: nutrition.notes
+    notes: nutrition.notes,
+    hfss: nutrition.hfss
   });
+
+  // Accordion summary badges
+  els.acc1Summary.textContent = `PDP ${compliance.pdpInfo.pdp.toFixed(0)} cm² · Min ${compliance.pdpInfo.minLabel}`;
+  els.acc2Summary.textContent = `${sorted.length} ing · ${state.additives.length} INS`;
+  els.acc3Summary.textContent = form.useCoa ? "COA Active" : "Calculated";
+  els.acc4Summary.textContent = `${compliance.overallStatus} (${compliance.score}/100)`;
 
   renderIngredientRows(els.ingRows, sorted, totalWt);
   renderAdditiveTags(els.addTags, state.additives);
-  renderAuditBox(els.auditBox, checks);
-  renderLabelPreview(els.labelOut, { form, sortedRecipe: sorted, additives: state.additives, nutrition, omitLogo });
+  renderHFSSBanner(els.hfssBanner, nutrition.hfss);
+  renderAuditBox(els.auditBox, compliance.checks);
+  renderScoreBadge(els.scoreCard, compliance);
+  renderLabelPreview(els.labelOut, {
+    template: state.template,
+    form,
+    sortedRecipe: sorted,
+    additives: state.additives,
+    nutrition,
+    compliance
+  });
+
+  state.lastSvgPack = buildLabelSVG({
+    template: state.template,
+    form,
+    sortedRecipe: sorted,
+    additives: state.additives,
+    nutrition,
+    compliance
+  });
 
   state.lastAudit = {
+    schema: "labelcheck_in_v2",
     timestamp: new Date().toISOString(),
     rule_mode: form.mode,
-    product: form.prod,
-    fssai: form.fssai,
-    checks,
-    nut_per_100g: nutrition.nut
+    score: compliance.score,
+    status: compliance.overallStatus,
+    pdp: compliance.pdpInfo,
+    hfss: nutrition.hfss,
+    checks: compliance.checks,
+    nutrition_per_100: nutrition.nut,
+    rda_percent_per_serve: nutrition.rda,
+    sku_data: serializeCurrentSKU()
   };
+
+  scheduleDraftSave();
 }
 
+function refreshSKUList() {
+  renderSKUVault(els.skuList, listSKUNames(), state.activeSkuName);
+}
+
+function slugFileName(prefix, ext) {
+  const slug = (els.prodName.value.trim() || "label")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_|_$/g, "");
+  return `${prefix}_${slug || "sku"}.${ext}`;
+}
+
+// ---------- Autocomplete Controls ----------
+const ingAC = createAutocomplete({
+  inputEl: els.ingSearchInput,
+  listEl: els.ingAcList,
+  getItems: () => state.db,
+  getSearchText: item => `${item.name} ${item.code} ${item.cat || ""} ${item.allergen || ""}`,
+  getDisplayText: item => item.name,
+  renderItem: item => `
+    <div class="ac-main">
+      <div class="ac-name">${esc(item.name)}</div>
+      <div class="ac-sub">${esc(item.code)} · ${esc(item.cat || "General")} · ${item.kcal} kcal/100g</div>
+    </div>
+    ${item.allergen ? `<span class="ac-badge alg">${esc(item.allergen)}</span>` : `<span class="ac-badge">${esc(item.code)}</span>`}
+  `
+});
+
+const addAC = createAutocomplete({
+  inputEl: els.addSearchInput,
+  listEl: els.addAcList,
+  getItems: () => ADDITIVES,
+  getSearchText: item => `${item.code} ${item.cls} ${item.name} ${item.allergen || ""}`,
+  getDisplayText: item => `${item.code} — ${item.name}`,
+  renderItem: item => `
+    <div class="ac-main">
+      <div class="ac-name">${esc(item.code)} — ${esc(item.name)}</div>
+      <div class="ac-sub">${esc(item.cls)}</div>
+    </div>
+    ${item.allergen ? `<span class="ac-badge alg">${esc(item.allergen)}</span>` : `<span class="ac-badge">${esc(item.cls)}</span>`}
+  `
+});
+
+// ---------- Handlers ----------
 function switchTab(tab) {
   els.tDb.classList.toggle("active", tab === "db");
   els.tCustom.classList.toggle("active", tab === "custom");
@@ -145,46 +257,52 @@ function switchTab(tab) {
   els.paneAdd.classList.toggle("hidden", tab !== "add");
 }
 
-function filterIngs() {
-  const q = (els.ingSearch.value || "").toLowerCase();
-  const matches = state.db.filter(
-    d => d.name.toLowerCase().includes(q) || (d.code || "").toLowerCase().includes(q)
-  );
-  renderIngredientSelect(els.ingSelect, matches);
-}
-
 function handleAddFromDb() {
-  const code = els.ingSelect.value;
+  let item = ingAC.getSelected();
+  if (!item) {
+    const q = els.ingSearchInput.value.trim().toLowerCase();
+    item = q ? state.db.find(d => d.name.toLowerCase().includes(q) || d.code.toLowerCase() === q) : null;
+  }
   const wt = parseFloat(els.ingWt.value);
-  if (!code || !wt || wt <= 0) return;
-
-  const item = state.db.find(d => d.code === code);
-  if (!item) return;
+  if (!item) {
+    showToast("Select an ingredient from the dropdown first.");
+    return;
+  }
+  if (!wt || wt <= 0) {
+    showToast("Enter a valid weight greater than 0.");
+    return;
+  }
 
   const existing = state.recipe.find(r => r.name === item.name);
   if (existing) existing.wt += wt;
-  else state.recipe.push({ name: item.name, wt, data: item });
+  else state.recipe.push({ name: item.name, wt, data: { ...item } });
+
+  ingAC.clear();
   render();
+  showToast(`Added ${item.name} (${wt} g)`);
 }
 
 function handleAddCustom() {
   const name = els.cName.value.trim();
   const wt = parseFloat(els.cWt.value);
-  if (!name || !wt || wt <= 0) return;
-
+  if (!name || !wt || wt <= 0) {
+    showToast("Enter a custom ingredient name and weight > 0.");
+    return;
+  }
   const alg = els.cAlg.value.trim();
-  const sugar = parseFloat(els.cSugar.value) || 0;
   state.recipe.push({
     name,
     wt,
     data: {
+      code: "CUST",
+      cat: "Custom",
       kcal: +els.cKcal.value || 0,
       pro: +els.cPro.value || 0,
       carb: +els.cCarb.value || 0,
-      sugar,
-      addSugar: sugar,
+      sugar: +els.cSugar.value || 0,
+      addSugar: +els.cAddSugar.value || 0,
       fat: +els.cFat.value || 0,
-      sat: 0,
+      sat: +els.cSat.value || 0,
       trans: 0,
       na: +els.cNa.value || 0,
       allergen: alg && alg.toLowerCase() !== "none" ? alg : ""
@@ -192,18 +310,67 @@ function handleAddCustom() {
   });
   els.cName.value = "";
   render();
+  showToast(`Added custom ingredient: ${name}`);
 }
 
 function handleAddAdditive() {
-  const a = ADDITIVES[+els.addSelect.value];
-  if (a && !state.additives.some(x => x.code === a.code)) {
-    state.additives.push(a);
+  let item = addAC.getSelected();
+  if (!item) {
+    const q = els.addSearchInput.value.trim().toLowerCase();
+    item = q ? ADDITIVES.find(a => `${a.code} ${a.cls} ${a.name}`.toLowerCase().includes(q)) : null;
   }
-  render();
+  if (!item) {
+    showToast("Select an INS additive from the dropdown first.");
+    return;
+  }
+  if (!state.additives.some(x => x.code === item.code)) {
+    state.additives.push(item);
+    render();
+    showToast(`Attached ${item.code} (${item.cls})`);
+  } else {
+    showToast(`${item.code} is already attached.`);
+  }
+  addAC.clear();
+}
+
+function handleSaveSKU() {
+  const name = els.prodName.value.trim() || "Untitled SKU";
+  saveSKU(name, serializeCurrentSKU());
+  state.activeSkuName = name;
+  refreshSKUList();
+  showToast(`Saved SKU "${name}"`);
+}
+
+function handleExportJSON() {
+  downloadFile(JSON.stringify(state.lastAudit, null, 2), slugFileName("fssai_audit", "json"), "application/json");
+  showToast("Downloaded Audit JSON.");
+}
+
+function handleImportJSON(event) {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const parsed = JSON.parse(reader.result);
+      const skuData = parsed.sku_data || parsed;
+      applySKUData(skuData);
+      state.activeSkuName = skuData.prodName || "";
+      refreshSKUList();
+      render();
+      showToast(`Imported SKU from ${file.name}`);
+    } catch (err) {
+      showToast(`JSON import failed: ${err.message}`);
+    }
+  };
+  reader.readAsText(file);
 }
 
 function handleImportIFCT(event) {
   const file = event.target.files[0];
+  event.target.value = "";
   if (!file) return;
 
   const reader = new FileReader();
@@ -212,89 +379,112 @@ function handleImportIFCT(event) {
       const rows = parseIFCTFileContent(file.name, reader.result);
       state.db = rows;
       els.dbStatus.textContent = `Loaded ${rows.length} ingredients from ${file.name}.`;
-      filterIngs();
+      showToast(`Loaded ${rows.length} IFCT items.`);
     } catch (err) {
-      alert("Could not parse file: " + err.message);
+      showToast(`IFCT import failed: ${err.message}`);
     }
   };
   reader.readAsText(file);
 }
 
-function handleSaveSKU() {
-  const key = els.prodName.value.trim() || "SKU";
-  saveSKU(key, {
-    prodName: key,
-    diet: els.diet.value,
-    netWt: els.netWt.value,
-    srvWt: els.srvWt.value,
-    mrp: els.mrp.value,
-    packH: els.packH.value,
-    packW: els.packW.value,
-    fssai: els.fssai.value,
-    batch: els.batch.value,
-    mfg: els.mfg.value,
-    exp: els.exp.value,
-    addr: els.addr.value,
-    care: els.care.value,
-    packType: els.packType.value,
-    recipe: state.recipe,
-    additives: state.additives
-  });
-  renderSKUList(els.skuSelect, listSKUNames());
-  alert(`Saved "${key}"`);
+function handleExportSVG() {
+  downloadFile(state.lastSvgPack.svg, slugFileName("fssai_label", "svg"), "image/svg+xml;charset=utf-8");
+  showToast("Downloaded print-ready SVG.");
 }
 
-function handleLoadSKU() {
-  const key = els.skuSelect.value;
-  if (!key) return;
-  const x = getSKU(key);
-  if (!x) return;
-
-  const ids = ["prodName", "diet", "netWt", "srvWt", "mrp", "packH", "packW", "fssai", "batch", "mfg", "exp", "addr", "care", "packType"];
-  ids.forEach(id => {
-    if (x[id] !== undefined) els[id].value = x[id];
-  });
-  state.recipe = x.recipe || [];
-  state.additives = x.additives || [];
-  render();
-}
-
-function handleSendFeedback() {
-  const prod = els.prodName.value.trim() || "Product";
-  const subject = encodeURIComponent(`LabelCheck IN Feedback: ${prod}`);
-  const body = encodeURIComponent(`Hi, I tested "${prod}" on LabelCheck IN.\n\nFeedback / Missing ingredient:\n`);
-  window.location.href = `mailto:your-email@example.com?subject=${subject}&body=${body}`;
+async function handleExportPNG() {
+  try {
+    const { svg, width, height } = state.lastSvgPack;
+    await exportSvgAsPng(svg, width, height, slugFileName("fssai_label", "png"), 3);
+    showToast("Downloaded high-res PNG (3×).");
+  } catch (err) {
+    showToast(`PNG export failed: ${err.message}`);
+  }
 }
 
 function bindEvents() {
-  const inputEls = [
-    els.prodName, els.netWt, els.srvWt, els.mrp,
-    els.packH, els.packW, els.fssai, els.batch,
-    els.mfg, els.exp, els.addr, els.care,
-    els.coaKcal, els.coaSugar, els.coaNa
-  ];
-  inputEls.forEach(el => el.addEventListener("input", render));
-
-  [els.ruleMode, els.diet, els.packType, els.useCoa].forEach(el => el.addEventListener("change", render));
-
-  els.saveSkuBtn.addEventListener("click", handleSaveSKU);
-  els.exportJsonBtn.addEventListener("click", () => {
-    downloadFile(JSON.stringify(state.lastAudit, null, 2), "fssai_audit_report.json", "application/json");
+  // Accordion toggles
+  document.querySelectorAll("[data-acc-toggle]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const acc = document.getElementById(btn.dataset.accToggle);
+      const open = acc.classList.toggle("open");
+      btn.setAttribute("aria-expanded", String(open));
+    });
   });
-  els.printBtn.addEventListener("click", () => window.print());
-  els.skuSelect.addEventListener("change", handleLoadSKU);
-  els.ifctFile.addEventListener("change", handleImportIFCT);
 
+  // Template switcher
+  document.querySelectorAll("[data-tpl]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      state.template = btn.dataset.tpl;
+      syncTemplateButtons();
+      render();
+    });
+  });
+
+  // Form listeners
+  for (const id of FORM_FIELD_IDS) {
+    const el = els[id];
+    const evt = el.tagName === "SELECT" || el.type === "checkbox" ? "change" : "input";
+    el.addEventListener(evt, render);
+  }
+
+  // Tabs
   els.tDb.addEventListener("click", () => switchTab("db"));
   els.tCustom.addEventListener("click", () => switchTab("custom"));
   els.tAdd.addEventListener("click", () => switchTab("add"));
 
-  els.ingSearch.addEventListener("input", filterIngs);
+  // Actions
+  els.saveSkuBtn.addEventListener("click", handleSaveSKU);
+  els.saveSkuBtnInline.addEventListener("click", handleSaveSKU);
+  els.exportJsonBtn.addEventListener("click", handleExportJSON);
+  els.exportJsonBottomBtn.addEventListener("click", handleExportJSON);
+  els.importJsonFile.addEventListener("change", handleImportJSON);
+  els.ifctFile.addEventListener("change", handleImportIFCT);
+  els.exportSvgBtn.addEventListener("click", handleExportSVG);
+  els.exportPngTopBtn.addEventListener("click", handleExportPNG);
+  els.exportPngBtn.addEventListener("click", handleExportPNG);
+  els.printBtn.addEventListener("click", () => window.print());
+  els.printBottomBtn.addEventListener("click", () => window.print());
+
   els.addFromDbBtn.addEventListener("click", handleAddFromDb);
   els.addCustomBtn.addEventListener("click", handleAddCustom);
   els.addAdditiveBtn.addEventListener("click", handleAddAdditive);
-  els.feedbackBtn.addEventListener("click", handleSendFeedback);
 
+  // SKU Vault delegated actions
+  els.skuList.addEventListener("click", event => {
+    const loadBtn = event.target.closest("[data-sku-load]");
+    if (loadBtn) {
+      const name = loadBtn.dataset.skuLoad;
+      const data = getSKU(name);
+      if (data) {
+        applySKUData(data);
+        state.activeSkuName = name;
+        refreshSKUList();
+        render();
+        showToast(`Loaded "${name}"`);
+      }
+      return;
+    }
+    const dupBtn = event.target.closest("[data-sku-dup]");
+    if (dupBtn) {
+      const copyName = duplicateSKU(dupBtn.dataset.skuDup);
+      if (copyName) {
+        refreshSKUList();
+        showToast(`Duplicated as "${copyName}"`);
+      }
+      return;
+    }
+    const delBtn = event.target.closest("[data-sku-del]");
+    if (delBtn) {
+      const name = delBtn.dataset.skuDel;
+      deleteSKU(name);
+      if (state.activeSkuName === name) state.activeSkuName = "";
+      refreshSKUList();
+      showToast(`Deleted "${name}"`);
+    }
+  });
+
+  // Ingredient & additive remove delegation
   els.ingRows.addEventListener("click", event => {
     const btn = event.target.closest("[data-del-name]");
     if (!btn) return;
@@ -314,9 +504,12 @@ function bindEvents() {
 }
 
 function init() {
-  filterIngs();
-  populateAdditiveSelect(els.addSelect, ADDITIVES);
-  renderSKUList(els.skuSelect, listSKUNames());
+  const draft = loadDraft();
+  if (draft) {
+    applySKUData(draft);
+  }
+  els.dbStatus.textContent = `Built-in IFCT 2017 Indian Library: ${state.db.length} ingredients & ${ADDITIVES.length} INS additives ready.`;
+  refreshSKUList();
   bindEvents();
   render();
 }

@@ -4,169 +4,293 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LabelCheck IN — FSSAI Label Compliance Studio</title>
+  <meta name="description" content="Client-side FSSAI food label compliance studio with IFCT 2017 nutrition database, HFSS alerts, PDP font validation, barcode/QR generation, and multi-format export." />
   <link rel="stylesheet" href="styles/main.css" />
 </head>
 <body>
 
-<div class="topbar no-print">
-  <div>
-    <h1>LabelCheck IN — FSSAI Label Compliance Studio</h1>
-    <div class="sub">Deterministic Rule Engine • FSSAI (Labelling & Display) Regs, 2020 (Version IX, Dec 2026)</div>
+<header class="topbar no-print">
+  <div class="brand-group">
+    <div class="brand-mark">LC</div>
+    <div>
+      <h1>LabelCheck IN <span class="beta-badge">Studio v2</span></h1>
+      <div class="sub">FSSAI (Labelling &amp; Display) Regs, 2020 • Deterministic Client-Side Compliance Engine</div>
+    </div>
   </div>
-  <div class="actions">
-    <select id="ruleMode">
+  <div class="topbar-actions">
+    <select id="ruleMode" aria-label="Regulation mode">
       <option value="v9_2026">Active: Version IX (Dec 2026)</option>
       <option value="amd_2027">Preview: 1 Jul 2027 (1st Amd.)</option>
       <option value="milk_2028">Preview: 1 Jul 2028 (Milk Logo)</option>
     </select>
-    <button id="saveSkuBtn" type="button">Save SKU</button>
-    <button id="exportJsonBtn" type="button">Audit JSON</button>
-    <button class="btn-teal" id="printBtn" type="button">Print / Save PDF</button>
+    <button class="btn-ghost-light" id="saveSkuBtn" type="button">Save SKU</button>
+    <button class="btn-primary" id="exportPngTopBtn" type="button">Export PNG</button>
+    <button class="btn-dark" id="printBtn" type="button">Print / PDF</button>
   </div>
-</div>
+</header>
 
-<div class="wrap">
-  <!-- LEFT PANEL -->
-  <div class="no-print">
-    <div class="card">
-      <h2>1. Saved SKUs & IFCT 2017 Database</h2>
-      <div class="grid-2">
-        <div>
-          <label for="skuSelect">Load Saved SKU</label>
-          <select id="skuSelect"><option value="">-- Current Draft --</option></select>
-        </div>
-        <div>
-          <label for="ifctFile">Import IFCT 2017 CSV / JSON (528 Foods)</label>
-          <input type="file" id="ifctFile" accept=".json,.csv" />
-        </div>
-      </div>
-      <div id="dbStatus" style="font-size:11.5px; color:#475569;">Loaded: Starter Core (12 common Indian ingredients). Use search, "+ Custom Ingredient", or import IFCT 2017 CSV/JSON for any food.</div>
-    </div>
+<main class="studio-wrap">
+  <!-- LEFT PANEL: SCROLLABLE ACCORDION WORKSPACE -->
+  <section class="left-pane no-print" aria-label="Configuration Workspace">
 
-    <div class="card">
-      <h2>2. Product, Pack Geometry & Legal Metrology</h2>
-      <div class="grid-2">
-        <div><label for="prodName">Name of Food</label><input id="prodName" value="Roasted Masala Makhana" /></div>
-        <div>
-          <label for="diet">Veg / Non-Veg Symbol (Reg. 5(4))</label>
-          <select id="diet">
-            <option value="veg">Vegetarian (Green Circle)</option>
-            <option value="nonveg">Non-Vegetarian (Brown Triangle)</option>
-          </select>
+    <!-- ACCORDION 1: SKU & PACK SETUP -->
+    <article class="accordion open" id="acc1">
+      <button class="acc-header" type="button" data-acc-toggle="acc1" aria-expanded="true">
+        <span class="acc-title"><span class="acc-num">1</span> SKU &amp; Pack Setup</span>
+        <span class="acc-right"><span id="acc1Summary">PDP 112 cm²</span> <span class="acc-chevron">▾</span></span>
+      </button>
+      <div class="acc-body">
+        <div class="section-subhead">Saved SKU Vault (Auto-persisted in Browser)</div>
+        <div class="sku-toolbar">
+          <button class="btn-sm btn-primary" id="saveSkuBtnInline" type="button">+ Save Current SKU</button>
+          <button class="btn-sm" id="exportJsonBtn" type="button">Export Audit JSON</button>
+          <label class="file-btn">Import Audit JSON<input type="file" id="importJsonFile" accept=".json" /></label>
+          <label class="file-btn">Import IFCT CSV/JSON<input type="file" id="ifctFile" accept=".json,.csv" /></label>
         </div>
-      </div>
-      <div class="grid-3">
-        <div><label for="netWt">Net Weight (g)</label><input id="netWt" type="number" value="100" min="1" /></div>
-        <div><label for="srvWt">Serving Size (g)</label><input id="srvWt" type="number" value="30" min="1" /></div>
-        <div><label for="mrp">MRP (₹ incl. taxes)</label><input id="mrp" value="149.00" /></div>
-      </div>
-      <div class="grid-3">
-        <div><label for="packH">Pack Height (cm)</label><input id="packH" type="number" value="20" min="1" step="0.5" /></div>
-        <div><label for="packW">Pack Width (cm)</label><input id="packW" type="number" value="14" min="1" step="0.5" /></div>
-        <div><label for="fssai">FSSAI 14-Digit Lic. No.</label><input id="fssai" value="12426000001234" maxlength="14" /></div>
-      </div>
-      <div class="grid-3">
-        <div><label for="batch">Batch / Lot No.</label><input id="batch" value="FB-2612-01" /></div>
-        <div><label for="mfg">Date of Mfg. (DD/MM/YY)</label><input id="mfg" value="22/12/26" /></div>
-        <div><label for="exp">Expiry / Use By (DD/MM/YY)</label><input id="exp" value="21/06/27" /></div>
-      </div>
-      <div class="grid-2">
-        <div><label for="addr">Mfd./Mktd. By & Address (Reg. 5(6))</label><textarea id="addr">FreshBite Foods Pvt. Ltd., Ambattur Industrial Estate, Chennai, Tamil Nadu - 600058</textarea></div>
-        <div><label for="care">Storage & Consumer Care</label><textarea id="care">Store in a cool, dry place. Care: +91-98400-00000 | care@freshbite.in</textarea></div>
-      </div>
-      <div class="grid-2" style="margin-bottom:0;">
-        <div>
-          <label for="packType">Container Type</label>
-          <select id="packType">
-            <option value="retail">Retail Consumer Pack</option>
-            <option value="non_retail">Non-Retail / Bulk Container</option>
-          </select>
-        </div>
-        <div>
-          <label>Optional Lab COA Override</label>
-          <label style="font-weight:normal; margin-top:6px;"><input type="checkbox" id="useCoa" style="width:auto;" /> Override calculated kcal/sugar/Na with NABL report</label>
-        </div>
-      </div>
-      <div id="coaInputs" class="grid-3 hidden" style="margin-top:8px;">
-        <div><label for="coaKcal">COA Energy (kcal/100g)</label><input id="coaKcal" type="number" /></div>
-        <div><label for="coaSugar">COA Added Sugar (g)</label><input id="coaSugar" type="number" /></div>
-        <div><label for="coaNa">COA Sodium (mg)</label><input id="coaNa" type="number" /></div>
-      </div>
-    </div>
+        <div class="sku-list" id="skuList"></div>
+        <div class="db-status" id="dbStatus">Built-in IFCT 2017 Indian Library: 86 ingredients &amp; 26 INS additives ready.</div>
 
-    <div class="card">
-      <h2>3. Ingredients & INS Food Additives</h2>
-      <div class="tabs">
-        <button class="tab active" id="tDb" type="button">Search Database</button>
-        <button class="tab" id="tCustom" type="button">+ Custom Ingredient</button>
-        <button class="tab" id="tAdd" type="button">+ INS Additive</button>
-      </div>
+        <div class="divider"></div>
+        <div class="section-subhead">Product &amp; Legal Metrology Details</div>
 
-      <div id="paneDb">
-        <div class="grid-3">
-          <div><label for="ingSearch">Search Ingredient</label><input id="ingSearch" placeholder="Type e.g. wheat, ghee, oil..." /></div>
-          <div><label for="ingSelect">Select Match</label><select id="ingSelect"></select></div>
+        <div class="grid-2">
           <div>
-            <label for="ingWt">Weight (g)</label>
-            <div style="display:flex; gap:6px;">
-              <input id="ingWt" type="number" value="25" min="0.1" step="0.1" />
-              <button class="btn-teal" id="addFromDbBtn" type="button">Add</button>
-            </div>
+            <label for="prodName">Name of Food</label>
+            <input id="prodName" value="Roasted Masala Makhana" />
+          </div>
+          <div>
+            <label for="diet">Dietary Symbol (Reg. 5(4))</label>
+            <select id="diet">
+              <option value="veg">Vegetarian (Green Circle)</option>
+              <option value="nonveg">Non-Vegetarian (Brown Triangle)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div>
+            <label for="foodBasis">Product Basis (HFSS &amp; Table)</label>
+            <select id="foodBasis">
+              <option value="solid">Solid Food (per 100 g)</option>
+              <option value="liquid">Beverage / Liquid (per 100 ml)</option>
+            </select>
+          </div>
+          <div>
+            <label for="netWt">Net Quantity (g / ml)</label>
+            <input id="netWt" type="number" value="100" min="1" />
+          </div>
+          <div>
+            <label for="srvWt">Serving Size (g / ml)</label>
+            <input id="srvWt" type="number" value="30" min="1" />
+          </div>
+        </div>
+
+        <div class="grid-4">
+          <div>
+            <label for="mrp">MRP (₹ incl. taxes)</label>
+            <input id="mrp" value="149.00" />
+          </div>
+          <div>
+            <label for="packH">Pack Height (cm)</label>
+            <input id="packH" type="number" value="20" min="1" step="0.5" />
+          </div>
+          <div>
+            <label for="packW">Pack Width (cm)</label>
+            <input id="packW" type="number" value="14" min="1" step="0.5" />
+          </div>
+          <div>
+            <label for="packType">Container Type</label>
+            <select id="packType">
+              <option value="retail">Retail Pack</option>
+              <option value="non_retail">Non-Retail Bulk</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div>
+            <label for="fssai">FSSAI 14-Digit Licence No.</label>
+            <input id="fssai" value="12426000001234" maxlength="14" />
+          </div>
+          <div>
+            <label for="barcode">Barcode (12–13 digits for EAN-13, else Code-128)</label>
+            <input id="barcode" value="890123456789" maxlength="18" />
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div>
+            <label for="batch">Batch / Lot No.</label>
+            <input id="batch" value="FB-2612-01" />
+          </div>
+          <div>
+            <label for="mfg">Date of Mfg. (DD/MM/YY)</label>
+            <input id="mfg" value="22/12/26" />
+          </div>
+          <div>
+            <label for="exp">Expiry / Use By (DD/MM/YY)</label>
+            <input id="exp" value="21/06/27" />
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:0;">
+          <div>
+            <label for="addr">Mfd./Mktd. By &amp; Address (Reg. 5(6))</label>
+            <textarea id="addr">FreshBite Foods Pvt. Ltd., Ambattur Industrial Estate, Chennai, Tamil Nadu - 600058</textarea>
+          </div>
+          <div>
+            <label for="care">Storage &amp; Consumer Care (Reg. 5(8))</label>
+            <textarea id="care">Store in a cool, dry place. Care: +91-98400-00000 | care@freshbite.in</textarea>
           </div>
         </div>
       </div>
+    </article>
 
-      <div id="paneCustom" class="hidden">
-        <div class="grid-3">
-          <div><label for="cName">Name</label><input id="cName" placeholder="e.g. Ragi Flour" /></div>
-          <div><label for="cWt">Weight (g)</label><input id="cWt" type="number" value="20" min="0.1" step="0.1" /></div>
-          <div><label for="cAlg">Allergen (optional)</label><input id="cAlg" placeholder="e.g. Milk / Soy / None" /></div>
+    <!-- ACCORDION 2: INGREDIENTS & ADDITIVES -->
+    <article class="accordion open" id="acc2">
+      <button class="acc-header" type="button" data-acc-toggle="acc2" aria-expanded="true">
+        <span class="acc-title"><span class="acc-num">2</span> Ingredients &amp; Additives</span>
+        <span class="acc-right"><span id="acc2Summary">4 items</span> <span class="acc-chevron">▾</span></span>
+      </button>
+      <div class="acc-body">
+        <div class="tabs">
+          <button class="tab active" id="tDb" type="button">Search IFCT Library</button>
+          <button class="tab" id="tCustom" type="button">+ Custom Ingredient</button>
+          <button class="tab" id="tAdd" type="button">+ INS Additive</button>
         </div>
-        <div class="grid-3">
-          <div><label for="cKcal">Energy (kcal/100g)</label><input id="cKcal" type="number" value="328" /></div>
-          <div><label for="cPro">Protein (g)</label><input id="cPro" type="number" value="7.3" /></div>
-          <div><label for="cCarb">Carbs (g)</label><input id="cCarb" type="number" value="72" /></div>
+
+        <div id="paneDb">
+          <div class="grid-3" style="grid-template-columns: 2fr 0.8fr auto; align-items: end;">
+            <div class="ac-wrap">
+              <label for="ingSearchInput">Search Ingredient (Name, Category, Code, or Allergen)</label>
+              <input id="ingSearchInput" type="text" placeholder="Type e.g. ragi, ghee, peanut, besan, spice..." autocomplete="off" role="combobox" aria-expanded="false" aria-controls="ingAcList" />
+              <div class="ac-list hidden" id="ingAcList" role="listbox"></div>
+            </div>
+            <div>
+              <label for="ingWt">Weight (g)</label>
+              <input id="ingWt" type="number" value="25" min="0.1" step="0.1" />
+            </div>
+            <div>
+              <button class="btn-primary" id="addFromDbBtn" type="button">+ Add</button>
+            </div>
+          </div>
         </div>
-        <div class="grid-3">
-          <div><label for="cSugar">Total Sugar (g)</label><input id="cSugar" type="number" value="0.5" /></div>
-          <div><label for="cFat">Total Fat (g)</label><input id="cFat" type="number" value="1.3" /></div>
-          <div><label for="cNa">Sodium (mg)</label><input id="cNa" type="number" value="11" /></div>
+
+        <div id="paneCustom" class="hidden">
+          <div class="grid-3">
+            <div><label for="cName">Ingredient Name</label><input id="cName" placeholder="e.g. Organic Ragi Malt" /></div>
+            <div><label for="cWt">Weight (g)</label><input id="cWt" type="number" value="20" min="0.1" step="0.1" /></div>
+            <div><label for="cAlg">Allergen (optional)</label><input id="cAlg" placeholder="Milk / Nuts / Soy / None" /></div>
+          </div>
+          <div class="grid-4">
+            <div><label for="cKcal">Energy (kcal)</label><input id="cKcal" type="number" value="328" /></div>
+            <div><label for="cPro">Protein (g)</label><input id="cPro" type="number" value="7.3" step="0.1" /></div>
+            <div><label for="cCarb">Carbs (g)</label><input id="cCarb" type="number" value="72" step="0.1" /></div>
+            <div><label for="cSugar">Total Sugar (g)</label><input id="cSugar" type="number" value="0.5" step="0.1" /></div>
+          </div>
+          <div class="grid-4">
+            <div><label for="cAddSugar">Added Sugar (g)</label><input id="cAddSugar" type="number" value="0" step="0.1" /></div>
+            <div><label for="cFat">Total Fat (g)</label><input id="cFat" type="number" value="1.3" step="0.1" /></div>
+            <div><label for="cSat">Sat. Fat (g)</label><input id="cSat" type="number" value="0.3" step="0.1" /></div>
+            <div><label for="cNa">Sodium (mg)</label><input id="cNa" type="number" value="11" /></div>
+          </div>
+          <button class="btn-primary" id="addCustomBtn" type="button">+ Add Custom Ingredient</button>
         </div>
-        <button class="btn-teal" id="addCustomBtn" type="button">Add Custom Ingredient</button>
+
+        <div id="paneAdd" class="hidden">
+          <div class="grid-2" style="grid-template-columns: 1fr auto; align-items: end;">
+            <div class="ac-wrap">
+              <label for="addSearchInput">Search FSSAI INS Additive (Code, Class, or Name)</label>
+              <input id="addSearchInput" type="text" placeholder="Type e.g. INS 330, Preservative, Emulsifier, Soy..." autocomplete="off" role="combobox" aria-expanded="false" aria-controls="addAcList" />
+              <div class="ac-list hidden" id="addAcList" role="listbox"></div>
+            </div>
+            <button class="btn-primary" id="addAdditiveBtn" type="button">Attach Additive</button>
+          </div>
+          <div class="ins-tags" id="addTags"></div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="dt">
+            <thead>
+              <tr>
+                <th>Ingredient (Auto-Sorted Desc.)</th>
+                <th class="num">Wt (g)</th>
+                <th class="num">% Share</th>
+                <th>Allergen</th>
+                <th class="num">Del</th>
+              </tr>
+            </thead>
+            <tbody id="ingRows"></tbody>
+          </table>
+        </div>
+      </div>
+    </article>
+
+    <!-- ACCORDION 3: LAB COA & OVERRIDES -->
+    <article class="accordion" id="acc3">
+      <button class="acc-header" type="button" data-acc-toggle="acc3" aria-expanded="false">
+        <span class="acc-title"><span class="acc-num">3</span> Lab COA &amp; Overrides</span>
+        <span class="acc-right"><span id="acc3Summary">Calculated</span> <span class="acc-chevron">▾</span></span>
+      </button>
+      <div class="acc-body">
+        <label class="coa-toggle">
+          <input type="checkbox" id="useCoa" />
+          <span>Override calculated values with NABL Accredited Lab COA Report</span>
+        </label>
+        <p class="coa-note">Leave any field blank to keep the formulation's calculated value per 100 g / 100 ml.</p>
+        <div class="grid-3">
+          <div><label for="coaKcal">Energy (kcal)</label><input id="coaKcal" type="number" placeholder="Auto" step="0.1" /></div>
+          <div><label for="coaSugar">Total Sugar (g)</label><input id="coaSugar" type="number" placeholder="Auto" step="0.1" /></div>
+          <div><label for="coaAddSugar">Added Sugar (g)</label><input id="coaAddSugar" type="number" placeholder="Auto" step="0.1" /></div>
+        </div>
+        <div class="grid-2" style="margin-bottom:0;">
+          <div><label for="coaSat">Saturated Fat (g)</label><input id="coaSat" type="number" placeholder="Auto" step="0.1" /></div>
+          <div><label for="coaNa">Sodium (mg)</label><input id="coaNa" type="number" placeholder="Auto" step="1" /></div>
+        </div>
+      </div>
+    </article>
+
+    <!-- ACCORDION 4: COMPLIANCE AUDIT -->
+    <article class="accordion open" id="acc4">
+      <button class="acc-header" type="button" data-acc-toggle="acc4" aria-expanded="true">
+        <span class="acc-title"><span class="acc-num">4</span> Compliance Audit</span>
+        <span class="acc-right"><span id="acc4Summary">Review</span> <span class="acc-chevron">▾</span></span>
+      </button>
+      <div class="acc-body">
+        <div id="hfssBanner" class="hfss-banner ok"></div>
+        <div id="auditBox" class="audit-list"></div>
+      </div>
+    </article>
+  </section>
+
+  <!-- RIGHT PANEL: STICKY COMPLIANCE SCORE & LIVE LABEL PREVIEW -->
+  <aside class="right-pane" aria-label="Live Label Preview">
+    <div id="scoreCard" class="score-card pass"></div>
+
+    <div class="preview-card">
+      <div class="preview-controls no-print">
+        <div class="tpl-switcher" role="tablist" aria-label="Label Template">
+          <button class="tpl-btn active" type="button" data-tpl="standard" role="tab" aria-selected="true">Standard Retail</button>
+          <button class="tpl-btn" type="button" data-tpl="compact" role="tab" aria-selected="false">Compact Strip</button>
+          <button class="tpl-btn" type="button" data-tpl="export" role="tab" aria-selected="false">Export Minimalist</button>
+        </div>
       </div>
 
-      <div id="paneAdd" class="hidden">
-        <div class="grid-2">
-          <div><label for="addSelect">Select INS Additive (Reg. 5(5))</label><select id="addSelect"></select></div>
-          <div style="display:flex; align-items:flex-end;"><button class="btn-teal" id="addAdditiveBtn" type="button" style="width:100%;">Attach Additive</button></div>
-        </div>
-        <div id="addTags" style="margin-top:6px; font-size:12px;"></div>
+      <div class="preview-stage">
+        <div class="label-box tpl-standard" id="labelOut"></div>
       </div>
 
-      <table class="dt">
-        <thead><tr><th>Ingredient (Auto-Sorted Descending)</th><th>Wt (g)</th><th>% Share</th><th>Del</th></tr></thead>
-        <tbody id="ingRows"></tbody>
-      </table>
-    </div>
-
-    <div class="card">
-      <h2>4. Automated FSSAI Compliance Checklist</h2>
-      <div id="auditBox"></div>
-    </div>
-  </div>
-
-  <!-- RIGHT PANEL: LIVE LABEL -->
-  <div class="sticky">
-    <div class="card">
-      <h2 class="no-print">Live Print-Ready Label Preview</h2>
-      <div class="label-box" id="labelOut"></div>
-      <div class="feedback-bar no-print">
-        <span>Need a human Food Technologist review or a missing ingredient?</span>
-        <button class="btn-dark" id="feedbackBtn" type="button">Send Feedback / Request Review</button>
+      <div class="export-bar no-print">
+        <button class="btn-primary btn-sm" id="exportPngBtn" type="button">Download PNG (3×)</button>
+        <button class="btn-sm" id="exportSvgBtn" type="button">Download Vector SVG</button>
+        <button class="btn-dark btn-sm" id="printBottomBtn" type="button">Print / Save PDF</button>
+        <button class="btn-sm" id="exportJsonBottomBtn" type="button">Audit JSON</button>
       </div>
     </div>
-  </div>
-</div>
+  </aside>
+</main>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script type="module" src="js/main.js"></script>
 </body>
